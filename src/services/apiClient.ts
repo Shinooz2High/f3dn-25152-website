@@ -4,7 +4,10 @@ import type {
   CommunityComment,
   CommunityPost,
   CommunityUser,
+  CustomGalleryImage,
   PostCodeSnippet,
+  SiteConfig,
+  SiteContentOverrides,
   ThreadSection,
 } from '../types';
 import type { GamesProgressState } from '../features/games/ftcDeckData';
@@ -371,6 +374,39 @@ export const apiClient = {
       method: 'DELETE',
     }),
 
+  // Public Site Config & Owner Site/Gallery CMS
+  getSiteConfig: () => requestJson<{ config: SiteConfig }>('/api/site/config'),
+  ownerUpdateSiteConfig: (payload: {
+    simEnabled?: boolean;
+    simUrl?: string;
+    overrides?: { Vietnamese?: SiteContentOverrides; English?: SiteContentOverrides };
+    hiddenImageFiles?: string[];
+    resetOverrides?: boolean;
+  }) =>
+    requestJson<{ ok: boolean; config: SiteConfig }>('/api/owner/site-config', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  ownerAddGalleryImage: (payload: {
+    categoryId: string;
+    url: string;
+    descriptionVi: string;
+    descriptionEn?: string;
+  }) =>
+    requestJson<{ ok: boolean; image: CustomGalleryImage; config: SiteConfig }>('/api/owner/gallery/images', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  ownerDeleteGalleryImage: (id: string) =>
+    requestJson<{ ok: boolean; config: SiteConfig }>(`/api/owner/gallery/images/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  ownerToggleHideGalleryImage: (file: string, hidden?: boolean) =>
+    requestJson<{ ok: boolean; config: SiteConfig }>('/api/owner/gallery/toggle-hide', {
+      method: 'POST',
+      body: JSON.stringify({ file, hidden }),
+    }),
+
   // Real WebAuthn Passkey APIs
   listPasskeys: () =>
     requestJson<{
@@ -453,4 +489,5 @@ export interface OwnerOverviewResponse {
     summary: string;
     createdAt: string;
   }>;
+  siteConfig?: SiteConfig;
 }

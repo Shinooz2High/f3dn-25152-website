@@ -12,7 +12,7 @@ import type { HomeSectionId } from '../types';
 const SECTION_IDS: HomeSectionId[] = ['home', 'about', 'achievements', 'faq', 'community', 'games', 'contact'];
 
 export const HomePage: React.FC = () => {
-  const { setActiveSection } = useAppStore();
+  const { setActiveSection, siteConfig } = useAppStore();
   const lastActiveRef = useRef<HomeSectionId | null>(null);
 
   useEffect(() => {
@@ -74,7 +74,7 @@ export const HomePage: React.FC = () => {
       <AchievementsSection />
       <FaqPage />
       <CommunitySection />
-      <GamesSection />
+      {siteConfig.simEnabled && <GamesSection />}
       <ContactSection />
     </>
   );

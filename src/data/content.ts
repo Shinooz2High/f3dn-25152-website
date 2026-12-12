@@ -11,6 +11,9 @@ export function teamMemberAltImage(id: number): string {
 }
 
 export function achievementImage(file: string): string {
+  if (/^(data:image\/|https?:\/\/|\/)/i.test(file)) {
+    return file;
+  }
   return `${ASSET_BASE}/Our%20achievements/${encodeURIComponent(file)}`;
 }
 

@@ -5,8 +5,9 @@ import { Reveal } from '../ui/Reveal';
 const F3SIM_URL = 'https://sim.25152.vn/';
 
 export const GamesSection: React.FC = () => {
-  const { lang } = useAppStore();
+  const { lang, siteConfig } = useAppStore();
   const isVi = lang === 'Vietnamese';
+  const simUrl = siteConfig.simUrl || F3SIM_URL;
 
   const [simFullscreen, setSimFullscreen] = useState(false);
   const [simReloadKey, setSimReloadKey] = useState(0);
@@ -197,7 +198,7 @@ export const GamesSection: React.FC = () => {
                   ⛶ {isVi ? 'Toàn màn hình' : 'Fullscreen'}
                 </button>
                 <a
-                  href={F3SIM_URL}
+                  href={simUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="f3-btn f3-btn-line text-xs py-1.5 px-3"
@@ -248,7 +249,7 @@ export const GamesSection: React.FC = () => {
                   </span>
                   <div className="flex items-center gap-2">
                     <a
-                      href={F3SIM_URL}
+                      href={simUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="f3-btn f3-btn-line text-xs py-1 px-3"
@@ -329,7 +330,7 @@ export const GamesSection: React.FC = () => {
                       ↻ {isVi ? 'Xoay ngang toàn màn hình' : 'Enter landscape fullscreen'}
                     </button>
                     <a
-                      href={F3SIM_URL}
+                      href={simUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="f3-btn f3-btn-line text-xs py-2 px-3.5"
@@ -342,7 +343,7 @@ export const GamesSection: React.FC = () => {
               ) : (
                 <iframe
                   key={simReloadKey}
-                  src={F3SIM_URL}
+                  src={simUrl}
                   title="F3Sim 1.0 — F3DN FTC 3D Simulator"
                   className="w-full h-full flex-1 border-0 bg-[#02122f]"
                   allow="fullscreen; gamepad; accelerometer; gyroscope"

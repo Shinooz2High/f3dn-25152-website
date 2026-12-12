@@ -31,11 +31,13 @@ import {
 } from './_lib/http.js';
 import { moderateTextServer } from './_lib/moderation.js';
 import {
+  createDefaultSiteConfig,
   F3DN_OWNER_EMAILS,
   F3DN_ROOT_ADMIN_EMAIL,
   F3DN_SPECIAL_UID,
   getStorageMode,
   mutateDb,
+  normalizeSiteConfig,
   readDb,
   resolveUidForUser,
   serializePostForActor,
@@ -43,6 +45,9 @@ import {
 import type {
   ActivityEvent,
   ChatAttachment,
+  CustomGalleryImage,
+  SiteConfig,
+  SiteContentOverrides,
   DatabaseState,
   DbUser,
   GameScoreEntry,
@@ -1219,6 +1224,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   // ---------------------------------------------------------------------------
+  // 2b-bis. Public Site Config (Content overrides, Custom Gallery, Sim Toggle)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/site/config' && method === 'GET') {
+    const db = await readDb();
+    return sendJson(res, 200, { config: normalizeSiteConfig(db.siteConfig) });
+  }
+
+  // ---------------------------------------------------------------------------
   // 2c. Exclusive Website Owner Panel APIs (ONLY vunguyen4490@gmail.com & lebathiennhan2010@gmail.com)
   // ---------------------------------------------------------------------------
   if (path.startsWith('/api/owner/')) {
@@ -1267,7 +1280,166 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         contacts: checkDb.contacts.slice(0, 200),
         chat: checkDb.chat.slice(-150).reverse(),
         activityLog: (checkDb.activityLog || []).slice(0, 80),
+        siteConfig: normalizeSiteConfig(checkDb.siteConfig),
       });
+    }
+
+    if (path === '/api/owner/site-config' && method === 'PATCH') {
+      const body = await parseBodyOrError(req, res);
+      if (!body) return;
+
+      const sanitizeOverrides = (raw: unknown): SiteContentOverrides => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+        const obj = raw as Record<string, unknown>;
+        const out: SiteContentOverrides = {};
+        const keys: Array<[keyof SiteContentOverrides, number]> = [
+          ['heroBadge', 140],
+          ['heroCtaPrimary', 80],
+          ['heroCtaSecondary', 80],
+          ['aboutHeading', 140],
+          ['aboutIntro', 1200],
+          ['achievementsHeading', 140],
+          ['contactTitle', 120],
+          ['contactEmail', 120],
+          ['contactAddress', 240],
+          ['footerNote', 240],
+        ];
+        for (const [k, maxLen] of keys) {
+          if (typeof obj[k] === 'string') {
+            const cleaned = obj[k].trim().slice(0, maxLen);
+            if (cleaned) out[k] = cleaned;
+          }
+        }
+        return out;
+      };
+
+      const updated = await mutateDb<SiteConfig>((db) => {
+        const cur = normalizeSiteConfig(db.siteConfig);
+        if (body.resetOverrides === true) {
+          cur.overrides = { Vietnamese: {}, English: {} };
+        }
+        if (typeof body.simEnabled === 'boolean') {
+          cur.simEnabled = body.simEnabled;
+        }
+        if (typeof body.simUrl === 'string') {
+          const urlStr = body.simUrl.trim().slice(0, 300);
+          if (/^https?:\/\/[^\s]+$/i.test(urlStr)) {
+            cur.simUrl = urlStr;
+          } else if (!urlStr) {
+            cur.simUrl = createDefaultSiteConfig().simUrl;
+          }
+        }
+        if (body.overrides && typeof body.overrides === 'object' && !Array.isArray(body.overrides)) {
+          const ov = body.overrides as Record<string, unknown>;
+          if (ov.Vietnamese && typeof ov.Vietnamese === 'object') {
+            cur.overrides.Vietnamese = sanitizeOverrides(ov.Vietnamese);
+          }
+          if (ov.English && typeof ov.English === 'object') {
+            cur.overrides.English = sanitizeOverrides(ov.English);
+          }
+        }
+        if (Array.isArray(body.hiddenImageFiles)) {
+          cur.hiddenImageFiles = body.hiddenImageFiles
+            .filter((x): x is string => typeof x === 'string')
+            .map((x) => x.trim().slice(0, 120))
+            .filter(Boolean)
+            .slice(0, 200);
+        }
+        cur.updatedAt = new Date().toISOString();
+        db.siteConfig = cur;
+        pushActivity(
+          db,
+          sessionUser.id,
+          'owner',
+          `Owner cập nhật cấu hình trang web (Sim: ${cur.simEnabled ? 'BẬT' : 'TẮT'})`
+        );
+        return cur;
+      });
+
+      return sendJson(res, 200, { ok: true, config: updated });
+    }
+
+    if (path === '/api/owner/gallery/images' && method === 'POST') {
+      const body = await parseBodyOrError(req, res);
+      if (!body) return;
+      const categoryId = sanitizeString(body.categoryId, 80);
+      const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+      const descriptionVi = sanitizeString(body.descriptionVi, 300);
+      const descriptionEn = sanitizeString(body.descriptionEn, 300) || descriptionVi;
+
+      const isDataImg = rawUrl.startsWith('data:image/') && rawUrl.length <= 550_000;
+      const isHttps = /^https?:\/\/[^\s]{4,600}$/i.test(rawUrl);
+      if (!categoryId) {
+        return sendJson(res, 400, { error: 'Vui lòng chọn danh mục hình ảnh.' });
+      }
+      if (!isDataImg && !isHttps) {
+        return sendJson(res, 400, {
+          error: 'Ảnh không hợp lệ (hỗ trợ ảnh tải lên ≤ 550KB sau nén hoặc đường dẫn https://).',
+        });
+      }
+
+      const result = await mutateDb<{ image: CustomGalleryImage; config: SiteConfig }>((db) => {
+        const cur = normalizeSiteConfig(db.siteConfig);
+        const image: CustomGalleryImage = {
+          id: `gimg-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          categoryId,
+          url: rawUrl,
+          descriptionVi: descriptionVi || 'Khoảnh khắc F3DN #25152',
+          descriptionEn: descriptionEn || 'F3DN #25152 moment',
+          createdAt: new Date().toISOString(),
+        };
+        cur.customImages = [image, ...cur.customImages].slice(0, 120);
+        cur.updatedAt = new Date().toISOString();
+        db.siteConfig = cur;
+        pushActivity(db, sessionUser.id, 'owner', `Owner thêm ảnh mới vào mục ${categoryId}`);
+        return { image, config: cur };
+      });
+
+      return sendJson(res, 201, { ok: true, image: result.image, config: result.config });
+    }
+
+    const delGalleryMatch = path.match(/^\/api\/owner\/gallery\/images\/([^/]+)$/);
+    if (delGalleryMatch && method === 'DELETE') {
+      const imgId = decodeURIComponent(delGalleryMatch[1]);
+      const outcome = await mutateDb<{ ok?: boolean; config?: SiteConfig }>((db) => {
+        const cur = normalizeSiteConfig(db.siteConfig);
+        const idx = cur.customImages.findIndex((img) => img.id === imgId);
+        if (idx === -1) return { ok: false };
+        cur.customImages.splice(idx, 1);
+        cur.updatedAt = new Date().toISOString();
+        db.siteConfig = cur;
+        pushActivity(db, sessionUser.id, 'owner', `Owner đã xóa ảnh tùy chỉnh (${imgId})`);
+        return { ok: true, config: cur };
+      });
+      if (!outcome.ok) return sendJson(res, 404, { error: 'Không tìm thấy ảnh cần xóa.' });
+      return sendJson(res, 200, { ok: true, config: outcome.config });
+    }
+
+    if (path === '/api/owner/gallery/toggle-hide' && method === 'POST') {
+      const body = await parseBodyOrError(req, res);
+      if (!body) return;
+      const file = sanitizeString(body.file, 120);
+      if (!file) return sendJson(res, 400, { error: 'Thiếu tên tệp ảnh.' });
+
+      const config = await mutateDb<SiteConfig>((db) => {
+        const cur = normalizeSiteConfig(db.siteConfig);
+        const set = new Set(cur.hiddenImageFiles);
+        const shouldHide = typeof body.hidden === 'boolean' ? body.hidden : !set.has(file);
+        if (shouldHide) set.add(file);
+        else set.delete(file);
+        cur.hiddenImageFiles = Array.from(set);
+        cur.updatedAt = new Date().toISOString();
+        db.siteConfig = cur;
+        pushActivity(
+          db,
+          sessionUser.id,
+          'owner',
+          `Owner ${shouldHide ? 'ẩn/xóa' : 'khôi phục'} ảnh ${file}`
+        );
+        return cur;
+      });
+
+      return sendJson(res, 200, { ok: true, config });
     }
 
     if (path === '/api/owner/export' && method === 'GET') {

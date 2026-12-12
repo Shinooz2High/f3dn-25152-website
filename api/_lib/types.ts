@@ -209,6 +209,40 @@ export interface StoredDirectMessage {
   createdAt: string;
 }
 
+export interface CustomGalleryImage {
+  id: string;
+  categoryId: string;
+  url: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  createdAt: string;
+}
+
+export interface SiteContentOverrides {
+  heroBadge?: string;
+  heroCtaPrimary?: string;
+  heroCtaSecondary?: string;
+  aboutHeading?: string;
+  aboutIntro?: string;
+  achievementsHeading?: string;
+  contactTitle?: string;
+  contactEmail?: string;
+  contactAddress?: string;
+  footerNote?: string;
+}
+
+export interface SiteConfig {
+  simEnabled: boolean;
+  simUrl: string;
+  overrides: {
+    Vietnamese: SiteContentOverrides;
+    English: SiteContentOverrides;
+  };
+  customImages: CustomGalleryImage[];
+  hiddenImageFiles: string[];
+  updatedAt?: string;
+}
+
 export interface DatabaseState {
   visitors: number;
   nextUidSeq?: number;
@@ -221,4 +255,5 @@ export interface DatabaseState {
   gameProgressByUser: Record<string, GamesProgressPayload>;
   aiHistoryByActor: Record<string, StoredAiMessage[]>;
   activityLog: ActivityEvent[];
+  siteConfig?: SiteConfig;
 }

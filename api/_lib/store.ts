@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ClientCommunityPost, DatabaseState, DbUser, StoredCommunityPost } from './types.js';
+import type { ClientCommunityPost, DatabaseState, DbUser, SiteConfig, StoredCommunityPost } from './types.js';
 
 export const F3DN_OWNER_EMAILS = [
   'vunguyen4490@gmail.com',
@@ -22,6 +22,41 @@ const LOCAL_DB_PATH = IS_VERCEL
 
 export function getStorageMode(): 'kv' | 'file' {
   return KV_URL && KV_TOKEN ? 'kv' : 'file';
+}
+
+export function createDefaultSiteConfig(): SiteConfig {
+  return {
+    simEnabled: true,
+    simUrl: 'https://sim.25152.vn/',
+    overrides: {
+      Vietnamese: {},
+      English: {},
+    },
+    customImages: [],
+    hiddenImageFiles: [],
+  };
+}
+
+export function normalizeSiteConfig(raw: Partial<SiteConfig> | null | undefined): SiteConfig {
+  const def = createDefaultSiteConfig();
+  if (!raw || typeof raw !== 'object') return def;
+  return {
+    simEnabled: typeof raw.simEnabled === 'boolean' ? raw.simEnabled : true,
+    simUrl: typeof raw.simUrl === 'string' && raw.simUrl.trim() ? raw.simUrl.trim() : def.simUrl,
+    overrides: {
+      Vietnamese:
+        raw.overrides?.Vietnamese && typeof raw.overrides.Vietnamese === 'object'
+          ? raw.overrides.Vietnamese
+          : {},
+      English:
+        raw.overrides?.English && typeof raw.overrides.English === 'object'
+          ? raw.overrides.English
+          : {},
+    },
+    customImages: Array.isArray(raw.customImages) ? raw.customImages : [],
+    hiddenImageFiles: Array.isArray(raw.hiddenImageFiles) ? raw.hiddenImageFiles : [],
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
+  };
 }
 
 function createSeedState(): DatabaseState {
@@ -134,6 +169,7 @@ backRight.setPower((rotY + rotX - rx) / denom);`,
     gameProgressByUser: {},
     aiHistoryByActor: {},
     activityLog: [],
+    siteConfig: createDefaultSiteConfig(),
   };
 }
 
@@ -210,6 +246,7 @@ function normalizeState(raw: Partial<DatabaseState> | null | undefined): Databas
     aiHistoryByActor:
       raw.aiHistoryByActor && typeof raw.aiHistoryByActor === 'object' ? raw.aiHistoryByActor : {},
     activityLog: Array.isArray(raw.activityLog) ? raw.activityLog : [],
+    siteConfig: normalizeSiteConfig(raw.siteConfig),
   };
   ensureRootAdminAccount(state);
   // Backfill immutable UIDs for any existing users who don't have one yet

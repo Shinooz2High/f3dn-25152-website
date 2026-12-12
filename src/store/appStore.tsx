@@ -8,6 +8,7 @@ import type {
   HomeSectionId,
   Language,
   LocalizedContent,
+  SiteConfig,
   ThemeMode,
   ToastItem,
 } from '../types';
@@ -15,6 +16,15 @@ import type {
 const STORAGE_LANG = 'f3dn_lang';
 const STORAGE_THEME = 'f3dn_theme';
 const STORAGE_USER = 'f3dn_user_v1';
+const STORAGE_SITE_CONFIG = 'f3dn_site_config_v1';
+
+const DEFAULT_SITE_CONFIG: SiteConfig = {
+  simEnabled: true,
+  simUrl: 'https://sim.25152.vn/',
+  overrides: { Vietnamese: {}, English: {} },
+  customImages: [],
+  hiddenImageFiles: [],
+};
 
 function parseRouteFromHash(): { route: AppRoute; section: HomeSectionId | null } {
   if (typeof window === 'undefined') return { route: 'home', section: null };
@@ -71,6 +81,9 @@ interface AppContextValue {
   continueAsGuest: () => void;
   signOut: () => Promise<void>;
   visitorCount: number | null;
+  siteConfig: SiteConfig;
+  setSiteConfig: (next: SiteConfig) => void;
+  refreshSiteConfig: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -117,6 +130,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [commandOpen, setCommandOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [visitorCount, setVisitorCount] = useState<number | null>(null);
+  const [siteConfig, setSiteConfigState] = useState<SiteConfig>(() => {
+    if (typeof window === 'undefined') return DEFAULT_SITE_CONFIG;
+    try {
+      const saved = window.localStorage.getItem(STORAGE_SITE_CONFIG);
+      if (!saved) return DEFAULT_SITE_CONFIG;
+      const parsed = JSON.parse(saved) as Partial<SiteConfig>;
+      return {
+        ...DEFAULT_SITE_CONFIG,
+        ...parsed,
+        overrides: {
+          Vietnamese: parsed.overrides?.Vietnamese || {},
+          English: parsed.overrides?.English || {},
+        },
+        customImages: Array.isArray(parsed.customImages) ? parsed.customImages : [],
+        hiddenImageFiles: Array.isArray(parsed.hiddenImageFiles) ? parsed.hiddenImageFiles : [],
+      };
+    } catch {
+      return DEFAULT_SITE_CONFIG;
+    }
+  });
+
+  const setSiteConfig = useCallback((next: SiteConfig) => {
+    setSiteConfigState(next);
+    try {
+      window.localStorage.setItem(STORAGE_SITE_CONFIG, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const refreshSiteConfig = useCallback(async () => {
+    try {
+      const res = await apiClient.getSiteConfig();
+      if (res?.config) {
+        setSiteConfig(res.config);
+      }
+    } catch {
+      // Offline fallback: keep cached/default config
+    }
+  }, [setSiteConfig]);
+
+  useEffect(() => {
+    void refreshSiteConfig();
+  }, [refreshSiteConfig]);
 
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -464,7 +521,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [scrollToSection]);
 
-  const content = CONTENT[lang];
+  const content = useMemo<LocalizedContent>(() => {
+    const base = CONTENT[lang];
+    const ov = siteConfig.overrides?.[lang] || {};
+    const hiddenSet = new Set(siteConfig.hiddenImageFiles || []);
+    const customImgs = siteConfig.customImages || [];
+
+    const mergedCategories = base.achievements.categories.map((cat) => {
+      const filteredBuiltIns = cat.images.filter((img) => !hiddenSet.has(img.file));
+      const addedForCat = customImgs
+        .filter((ci) => ci.categoryId === cat.id)
+        .map((ci) => ({
+          file: ci.url,
+          description: lang === 'English' ? ci.descriptionEn || ci.descriptionVi : ci.descriptionVi,
+        }));
+      return {
+        ...cat,
+        images: [...addedForCat, ...filteredBuiltIns],
+      };
+    });
+
+    return {
+      ...base,
+      hero: {
+        ...base.hero,
+        ...(ov.heroBadge ? { badge: ov.heroBadge } : {}),
+        ...(ov.heroCtaPrimary ? { ctaPrimary: ov.heroCtaPrimary } : {}),
+        ...(ov.heroCtaSecondary ? { ctaSecondary: ov.heroCtaSecondary } : {}),
+      },
+      about: {
+        ...base.about,
+        ...(ov.aboutHeading ? { heading: ov.aboutHeading } : {}),
+        ...(ov.aboutIntro ? { intro: ov.aboutIntro } : {}),
+      },
+      achievements: {
+        ...base.achievements,
+        ...(ov.achievementsHeading ? { heading: ov.achievementsHeading } : {}),
+        categories: mergedCategories,
+      },
+      contact: {
+        ...base.contact,
+        ...(ov.contactTitle ? { title: ov.contactTitle } : {}),
+        ...(ov.contactEmail ? { email: ov.contactEmail } : {}),
+        ...(ov.contactAddress ? { address: ov.contactAddress } : {}),
+      },
+      ui: {
+        ...base.ui,
+        ...(ov.footerNote ? { footerNote: ov.footerNote } : {}),
+      },
+    };
+  }, [lang, siteConfig]);
 
   const value = useMemo<AppContextValue>(
     () => ({
@@ -494,6 +600,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       continueAsGuest,
       signOut,
       visitorCount,
+      siteConfig,
+      setSiteConfig,
+      refreshSiteConfig,
     }),
     [
       lang,
@@ -519,6 +628,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       continueAsGuest,
       signOut,
       visitorCount,
+      siteConfig,
+      setSiteConfig,
+      refreshSiteConfig,
     ]
   );
 
